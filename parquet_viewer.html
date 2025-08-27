@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parquet Data Viewer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #eee;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        .stat-item {
+            text-align: center;
+        }
+        .stat-number {
+            font-size: 24px;
+            font-weight: bold;
+            color: #007bff;
+        }
+        .stat-label {
+            color: #666;
+            margin-top: 5px;
+        }
+        .item {
+            border: 1px solid #ddd;
+            margin-bottom: 20px;
+            padding: 15px;
+            border-radius: 5px;
+            background: #fafafa;
+        }
+        .item-header {
+            display: flex;
+            justify-content: between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        .item-id {
+            font-family: monospace;
+            font-size: 12px;
+            color: #666;
+        }
+        .item-language {
+            background: #007bff;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 3px;
+            font-size: 12px;
+        }
+        .query {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-left: 4px solid #007bff;
+            line-height: 1.5;
+        }
+        .image-container {
+            text-align: center;
+            margin-top: 15px;
+        }
+        .image-container img {
+            max-width: 100%;
+            max-height: 400px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .no-image {
+            color: #999;
+            font-style: italic;
+            padding: 20px;
+            text-align: center;
+            border: 1px dashed #ccc;
+            border-radius: 5px;
+        }
+        .controls {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #e9ecef;
+            border-radius: 5px;
+        }
+        .controls input, .controls button {
+            margin: 5px;
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+        }
+        .controls button {
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        .controls button:hover {
+            background: #0056b3;
+        }
+        .error {
+            color: red;
+            text-align: center;
+            padding: 20px;
+            background: #ffe6e6;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Parquet Data Viewer</h1>
+            <p>View query-image pairs from your parquet files</p>
+        </div>
+
+        <div class="controls">
+            <input type="file" id="fileInput" accept=".json" />
+            <button onclick="loadSampleData()">Load Sample Data</button>
+            <button onclick="clearData()">Clear</button>
+            <span style="margin-left: 20px;">
+                Search: <input type="text" id="searchInput" placeholder="Search queries..." onkeyup="filterItems()" />
+            </span>
+        </div>
+
+        <div class="stats" id="stats" style="display: none;">
+            <div class="stat-item">
+                <div class="stat-number" id="totalItems">0</div>
+                <div class="stat-label">Total Items</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-number" id="withImages">0</div>
+                <div class="stat-label">With Images</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-number" id="languages">0</div>
+                <div class="stat-label">Languages</div>
+            </div>
+        </div>
+
+        <div id="error" class="error" style="display: none;"></div>
+        <div id="content"></div>
+    </div>
+
+    <script>
+        let allData = [];
+
+        function showError(message) {
+            document.getElementById('error').textContent = message;
+            document.getElementById('error').style.display = 'block';
+        }
+
+        function hideError() {
+            document.getElementById('error').style.display = 'none';
+        }
+
+        function updateStats(data) {
+            const totalItems = data.length;
+            const withImages = data.filter(item => item.image && Object.keys(item.image).length > 0).length;
+            const languageSet = new Set(data.map(item => item.language).filter(lang => lang));
+            
+            document.getElementById('totalItems').textContent = totalItems;
+            document.getElementById('withImages').textContent = withImages;
+            document.getElementById('languages').textContent = languageSet.size;
+            document.getElementById('stats').style.display = totalItems > 0 ? 'flex' : 'none';
+        }
+
+        function renderItems(data) {
+            const content = document.getElementById('content');
+            
+            if (data.length === 0) {
+                content.innerHTML = '<p style="text-align: center; color: #999; padding: 40px;">No data to display. Load a JSON file or sample data.</p>';
+                return;
+            }
+
+            let html = '';
+            data.forEach(item => {
+                html += `
+                    <div class="item">
+                        <div class="item-header">
+                            <div class="item-id">ID: ${item.id}</div>
+                            ${item.language ? `<div class="item-language">${item.language}</div>` : ''}
+                        </div>
+                        <div class="query">
+                            <strong>Query:</strong> ${item.query || 'No query available'}
+                        </div>
+                        <div class="image-container">
+                            ${item.image && item.image.bytes ? 
+                                `<img src="data:image/jpeg;base64,${item.image.bytes}" alt="Query image" />` : 
+                                '<div class="no-image">No image available</div>'
+                            }
+                        </div>
+                    </div>
+                `;
+            });
+            content.innerHTML = html;
+        }
+
+        function filterItems() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            const filteredData = allData.filter(item => 
+                (item.query || '').toLowerCase().includes(searchTerm) ||
+                (item.id || '').toLowerCase().includes(searchTerm) ||
+                (item.language || '').toLowerCase().includes(searchTerm)
+            );
+            renderItems(filteredData);
+        }
+
+        function loadData(data) {
+            hideError();
+            allData = data;
+            updateStats(data);
+            renderItems(data);
+        }
+
+        function loadSampleData() {
+            // Sample data for demonstration
+            const sampleData = [
+                {
+                    id: "sample-1",
+                    query: "What is this image showing?",
+                    language: "en",
+                    image: {}
+                },
+                {
+                    id: "sample-2", 
+                    query: "Describe the contents of this screenshot",
+                    language: "en",
+                    image: {}
+                },
+                {
+                    id: "sample-3",
+                    query: "What game is being played in this image?",
+                    language: "en", 
+                    image: {}
+                }
+            ];
+            loadData(sampleData);
+        }
+
+        function clearData() {
+            allData = [];
+            document.getElementById('content').innerHTML = '';
+            document.getElementById('stats').style.display = 'none';
+            document.getElementById('searchInput').value = '';
+            hideError();
+        }
+
+        // File input handler
+        document.getElementById('fileInput').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data)) {
+                        loadData(data);
+                    } else {
+                        showError('JSON file should contain an array of objects');
+                    }
+                } catch (error) {
+                    showError('Error parsing JSON file: ' + error.message);
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        // Initialize
+        renderItems([]);
+    </script>
+</body>
+</html>
